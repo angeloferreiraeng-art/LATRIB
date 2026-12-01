@@ -7,6 +7,7 @@ from pymodbus.client import ModbusSerialClient
 from pymodbus.exceptions import ModbusException
 import numpy as np
 import math
+import matplotlib.pyplot as plt
 
 
 # ---------------------------------------------------------------------------
@@ -605,7 +606,7 @@ class Motor:
         times: np.ndarray = np.ones(NUM_SEGMENTS) * SEG_TIME
         half_period: float = float(np.sum(times) / 10)
         print("period", 2 * half_period)
-        STROKE_SIZE: int = 50/4  # rpm
+        STROKE_SIZE: int = 50 / 4  # rpm
         omega: float = np.pi / half_period
         print("omega", omega)
         modifier: float = peak_integral(self.a_factor, self.b_factor)
@@ -645,6 +646,11 @@ class Motor:
             speeds: Signed speed per segment (RPM).
         """
         # NOTE: THIS THROWS ERROR
+        speeds = np.array(speeds)
+        times = np.array(times)
+        print("INTEGRAL IS:", np.sum(np.abs(speeds) * times))
+        plt.plot(np.cumsum(times), speeds)
+        plt.show()
         print(":::::SETTING SPEED SINE::::::")
         self._write(ADDR_VDI_LEVEL, 0)
         self._write(ADDR_VDI_ENABLE, 1)

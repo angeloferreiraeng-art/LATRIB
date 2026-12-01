@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from scipy import signal
 
 
+FILTER_CUTOFF = 10
+
+
 class NEWFilter:
     """Zero-phase Butterworth low-pass (forward-backward). OFFLINE ONLY.
 
@@ -254,29 +257,6 @@ class BiQuadFilter:
         self.a4 = a2 / a0
 
 
-def generate_sine(
-    freq: float,
-    n_samples: int,
-    sample_rate: float = 200.0,
-    amplitude: float = 1.0,
-    phase: float = 0.0,
-) -> np.ndarray:
-    """Generate a sine wave for testing.
-
-    Args:
-        freq: Sine frequency (Hz).
-        n_samples: Number of samples to generate.
-        sample_rate: Sampling rate (Hz), 200 by default.
-        amplitude: Peak amplitude.
-        phase: Initial phase (radians).
-
-    Returns:
-        1D float array with n_samples samples.
-    """
-    t = np.arange(n_samples) / sample_rate
-    return amplitude * np.sin(2 * np.pi * freq * t + phase)
-
-
 def plot_windowed_stats(
     data: np.ndarray,
     sample_rate: float,
@@ -380,83 +360,130 @@ def plot_cycle_average(
     plt.show()
 
 
-def plot_fft_spectrum(signal, fs=1.0, n_peaks=5):
+def compare_fft(signals, labels=None, fs=200.0, n_peaks=5):
     """
-    Compute and plot the FFT spectrum of a signal, annotating the largest peaks.
+    Compute and plot the FFT spectra of multiple signals on the same figure,
+    annotating the largest peaks of each.
 
     Parameters
     ----------
-    signal : np.ndarray
-        Input signal (1D array).
-    fs : float
-        Sampling frequency (Hz). Defaults to 1.0 (normalized frequency).
+    signals : list of np.ndarray
+        List of input signals (each a 1D array).
+    labels : list of str, optional
+        Legend labels for each signal. Defaults to "Signal 0", "Signal 1", ...
+    fs : float or list of float
+        Sampling frequency (Hz). Either one value for all signals or a list
+        with one entry per signal. Defaults to 1.0 (normalized frequency).
     n_peaks : int
-        Number of largest peaks to annotate.
+        Number of largest peaks to annotate per signal.
 
     Returns
     -------
-    freqs : np.ndarray
-        Frequency bins.
-    magnitude : np.ndarray
-        Magnitude spectrum (one-sided).
-    peak_freqs : np.ndarray
-        Frequencies of the top peaks.
-    peak_mags : np.ndarray
-        Magnitudes of the top peaks.
+    results : list of dict
+        One dict per signal with keys:
+        ``freqs``, ``magnitude``, ``peak_freqs``, ``peak_mags``.
     """
-    signal = np.asarray(signal).flatten()
-    N = len(signal)
+    # --- Normalize inputs ------------------------------------------------
+    if isinstance(signals, np.ndarray):
+        signals = [signals]
+    signals = [np.asarray(s).flatten() for s in signals]
 
-    # Compute FFT and one-sided spectrum
-    fft_vals = np.fft.rfft(signal)
-    freqs = np.fft.rfftfreq(N, d=1.0 / fs)
-    magnitude = np.abs(fft_vals) / N  # normalize
-    magnitude[1:-1] *= 2  # account for two-sided -> one-sided energy
+    n_signals = len(signals)
+    if labels is None:
+        labels = [f"Signal {i}" for i in range(n_signals)]
+    elif len(labels) != n_signals:
+        raise ValueError("`labels` must have one entry per signal.")
 
-    # Find the top n_peaks local maxima
-    peaks = []
-    for i in range(1, len(magnitude) - 1):
-        if magnitude[i] > magnitude[i - 1] and magnitude[i] > magnitude[i + 1]:
-            peaks.append((magnitude[i], freqs[i]))
-    peaks.sort(reverse=True)
-
-    # Fall back to global top if not enough local maxima found
-    if len(peaks) < n_peaks:
-        idx = np.argsort(magnitude)[::-1][:n_peaks]
-        peaks = [(magnitude[i], freqs[i]) for i in idx]
+    if np.isscalar(fs):
+        fs_list = [float(fs)] * n_signals
     else:
-        peaks = peaks[:n_peaks]
+        fs_list = list(fs)
+        if len(fs_list) != n_signals:
+            raise ValueError("`fs` must be a scalar or have one entry per signal.")
 
-    peak_mags = np.array([p[0] for p in peaks])
-    peak_freqs = np.array([p[1] for p in peaks])
+    # --- Compute spectra -------------------------------------------------
+    results = []
+    for sig, fs_i in zip(signals, fs_list):
+        N = len(sig)
+        fft_vals = np.fft.rfft(sig)
+        freqs = np.fft.rfftfreq(N, d=1.0 / fs_i)
+        magnitude = np.abs(fft_vals) / N
+        if len(magnitude) > 2:
+            magnitude[1:-1] *= 2  # two-sided -> one-sided energy
 
-    # Plot
-    plt.figure(figsize=(10, 5))
-    plt.plot(freqs, magnitude, color="steelblue", lw=1)
-    plt.scatter(peak_freqs, peak_mags, color="red", zorder=5)
+        # Top n_peaks local maxima
+        peaks = [
+            (magnitude[i], freqs[i])
+            for i in range(1, len(magnitude) - 1)
+            if magnitude[i] > magnitude[i - 1] and magnitude[i] > magnitude[i + 1]
+        ]
+        peaks.sort(reverse=True)
 
-    for f, m in zip(peak_freqs, peak_mags):
-        plt.annotate(
-            f"{f:.2f} Hz\n({m:.3g})",
-            xy=(f, m),
-            xytext=(5, 8),
-            textcoords="offset points",
-            fontsize=9,
-            color="darkred",
-            arrowprops=dict(arrowstyle="-", color="gray", lw=0.8),
+        if len(peaks) < n_peaks:
+            idx = np.argsort(magnitude)[::-1][:n_peaks]
+            peaks = [(magnitude[i], freqs[i]) for i in idx]
+        else:
+            peaks = peaks[:n_peaks]
+
+        peak_mags = np.array([p[0] for p in peaks])
+        peak_freqs = np.array([p[1] for p in peaks])
+
+        results.append(
+            dict(
+                freqs=freqs,
+                magnitude=magnitude,
+                peak_freqs=peak_freqs,
+                peak_mags=peak_mags,
+            )
         )
 
-    plt.title(f"FFT Spectrum — top {n_peaks} peaks")
-    plt.xlabel("Frequency (Hz)")
-    plt.ylabel("Magnitude")
-    plt.grid(True, alpha=0.3)
-    plt.tight_layout()
+    # --- Plot ------------------------------------------------------------
+    fig, ax = plt.subplots(figsize=(11, 6))
+    cmap = plt.get_cmap("tab10")
+
+    for i, (label, res) in enumerate(zip(labels, results)):
+        color = cmap(i % 10)
+        ax.plot(res["freqs"], res["magnitude"], color=color, lw=1, label=label)
+        ax.scatter(
+            res["peak_freqs"],
+            res["peak_mags"],
+            color=color,
+            edgecolor="black",
+            linewidth=0.6,
+            zorder=5,
+            s=40,
+        )
+
+        for f, m in zip(res["peak_freqs"], res["peak_mags"]):
+            ax.annotate(
+                f"{f:.2f} Hz\n({m:.3g})",
+                xy=(f, m),
+                xytext=(5, 8),
+                textcoords="offset points",
+                fontsize=8,
+                color=color,
+                arrowprops=dict(arrowstyle="-", color="gray", lw=0.8),
+            )
+
+    ax.set_title(f"FFT Spectrum — top {n_peaks} peaks per signal")
+    ax.set_xlabel("Frequency (Hz)")
+    ax.set_ylabel("Magnitude")
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc="best", fontsize=9)
+    fig.tight_layout()
     plt.show()
 
-    return freqs, magnitude, peak_freqs, peak_mags
+    return results
 
 
-def report_data(path):
+def mk_derivative(data):
+    der = np.zeros(len(data))
+    for i in range(1, len(data) - 1):
+        der[i] = data[i + 1] - data[i - 1]
+    return der
+
+
+def get_data(path):
     with open(path, mode="r", newline="", encoding="utf-8") as f:
         reader = csv.reader(f)
         header = next(reader)
@@ -465,68 +492,94 @@ def report_data(path):
         pos_data = []
         for i in range(400):
             next(reader)
+        last_values = [0, 0]
         for row in reader:
             # print(type(row[0]), type(row[1]))
+            if row[0] == "NULL":
+                row[0] = last_values[0]
+            else:
+                last_values[0] = float(row[0])
+            if row[1] == "NULL":
+                row[1] = last_values[1]
+            else:
+                last_values[1] = float(row[1])
             cell_data.append(float(row[0]))
             pos_data.append(float(row[1]))
     cell_data = np.array(cell_data)
     pos_data = np.array(pos_data)
+    return cell_data, pos_data
 
-    print(len(cell_data), len(pos_data))
-    # pos_data = generate_sine(1.8, len(pos_data))
-    print("N seconds:", len(cell_data) / 200)
-    print(np.mean(cell_data), np.mean(pos_data))
 
+def compare_window(d_list, x0, x1, sample_rate=200, period=1.6):
+    sample_period = int(sample_rate * period)
+    colors = ["red", "green", "blue"]
     plt.figure(figsize=(10, 5))
 
-    x_values = np.linspace(0, 30, len(cell_data))
+    w_size = (x1 - x0) * sample_period
+    s0 = x0 * sample_period
+    s1 = x1 * sample_period
+    for data, color in zip(d_list, colors):
+        print("MEAN VALUE:", np.mean(data))
+        filter = NEWFilter(200, FILTER_CUTOFF, 1)
+        filtered = filter.process_block(data)
+        amp = np.max(data) - np.min(data)
+        filtered = filtered - np.nanmean(filtered)
+        period_samples = int(period * sample_rate)
+        window = filtered[s0:s1]
+        t = np.arange(s1 - s0) / sample_rate
+        plt.plot(t, window, color=color, linewidth=2, label="cycle average")
 
-    f_pos = NEWFilter(200, 2, 1)
-    f_cell = NEWFilter(200, 2, 1)
-
-    w_start = 5
-    w_end = w_start + 30
-
-    # cell_data = cell_data[w_start * 200 : w_end * 200]
-    # pos_data = pos_data[w_start * 200 : w_end * 200]
-    # x_values = x_values[w_start * 200 : w_end * 200]
-
-    unfiltered_cell = cell_data - np.mean(cell_data)
-    cell_amp = np.max(cell_data) - np.min(cell_data)
-
-    print("MAX FORCE:", cell_amp)
-    # unfiltered_cell = unfiltered_cell / cell_amp
-    filtered_cell = f_cell.process_block(unfiltered_cell)
-    # plt.plot(x_values, y_values, label="CELL", color="red")
-
-    unfiltered_pos = pos_data - np.mean(pos_data)
-    pos_amp = np.max(pos_data) - np.min(pos_data)
-    unfiltered_pos = unfiltered_pos / pos_amp
-    filtered_pos = f_pos.process_block(unfiltered_pos)
-
-    plot_windowed_stats(filtered_pos, 200)
-    plot_windowed_stats(np.abs(filtered_cell), 200)
-
-    plot_cycle_average(filtered_pos)
-    plot_cycle_average(np.abs(filtered_cell))
-    # plt.plot(x_values, unfiltered_pos, label="POS raw", color="green")
-    # plt.plot(x_values, filtered_pos, label="POS filtered", color="red")
-    # plt.plot(x_values, unfiltered_cell, label="CELL raw", color="blue")
-    # plt.plot(x_values, filtered_cell, label="CELL filtered", color="orange")
-
-    plt.title(f"Data vs time")
-    plt.xlabel("LABEL")
-    plt.ylabel("Value")
+    plt.grid(alpha=0.3)
     plt.legend()
-    plt.grid(True, linestyle="--", alpha=0.5)
-    plt.xticks(rotation=45)
-    plt.tight_layout()
     plt.show()
 
-    # plot_fft_spectrum(filtered_pos, fs=200, n_peaks=5)
-    # plot_fft_spectrum(cell_data, fs=200, n_peaks=5)
+
+def compare_data(d_list):
+    colors = ["red", "green", "blue"]
+    plt.figure(figsize=(10, 5))
+    period = 1.6
+    sample_rate = 200
+
+    for data, color in zip(d_list, colors):
+        print("MEAN VALUE:", np.mean(data))
+        filter = NEWFilter(200, FILTER_CUTOFF, 1)
+        filtered = data  # filter.process_block(data)
+        amp = np.max(data) - np.min(data)
+        filtered = filtered - np.nanmean(filtered)
+        period_samples = int(period * sample_rate)
+        n_cycles = len(filtered) // period_samples
+        cycle_avg = np.nanmean(
+            filtered[: n_cycles * period_samples].reshape(n_cycles, period_samples),
+            axis=0,
+        )
+
+        n_delay = int(0.25 * sample_rate)
+        cycle_avg = np.roll(cycle_avg, -n_delay)
+
+        t = np.arange(period_samples) / sample_rate
+
+        plt.plot(t, cycle_avg, color=color, linewidth=2, label="cycle average")
+    plt.grid(alpha=0.3)
+    plt.legend()
+    plt.show()
 
 
-report_data(r"../dados_angelo/rec_sine.csv")
-report_data(r"../dados_angelo/rec_b3.csv")
-report_data(r"../dados_angelo/rec_b15.csv")
+positions = []
+
+c1, p1 = get_data(r"../dados_angelo/sine_1kg.csv")
+c2, p2 = get_data(r"../dados_angelo/epak_b3_1kg.csv")
+c3, p3 = get_data(r"../dados_angelo/peak_b15_1kg.csv")
+
+v1 = mk_derivative(p1)
+v2 = mk_derivative(p2)
+v3 = mk_derivative(p3)
+
+compare_data([p1, p2, p3])
+compare_fft([p1, p2, p3])
+compare_fft([c1, c2, c3])
+
+compare_window([c1, p1, v1], 50, 60)
+compare_window([c2, p2, v2], 50, 60)
+compare_window([c3, p3, v3], 50, 60)
+
+compare_window([c1, c2, c3], 50, 60)
