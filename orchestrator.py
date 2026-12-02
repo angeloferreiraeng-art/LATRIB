@@ -8,7 +8,7 @@ import numpy as np
 from queue import Queue, Empty, Full
 
 from motor import Motor, MotorConfig, peak_generator, peak_integral
-from sensors import Sensors, SensorsConfig
+from sensors_new import Sensors, SensorsConfig
 from enum import Enum
 import math
 from copy import copy
