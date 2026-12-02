@@ -29,6 +29,30 @@ TIMER_SECONDS = 30 * 60  # valor padrão do tempo de ensaio: 30 min
 AUTO_STOP_AT_ZERO = False  # set True to stop the orchestrator when the timer hits 0
 
 
+# One light per orchestrator state, in display order, with its "on" colour.
+STATE_LIGHT_ORDER = [
+    State.INIT,
+    State.IDLE,
+    State.READY,
+    State.RUNNING,
+    State.STOP,
+    State.FINISHED,
+    State.CALIBRATING,
+    State.ERROR,
+]
+STATE_LIGHT_COLORS = {
+    State.INIT: "#808080",
+    State.IDLE: "#1f6feb",
+    State.READY: "#2ea043",
+    State.RUNNING: "#f2cc0c",
+    State.STOP: "#8957e5",
+    State.FINISHED: "#1f6feb",
+    State.CALIBRATING: "#f28c0c",
+    State.ERROR: "#e5231f",
+}
+LIGHT_OFF_COLOR = "#d9d9d9"
+
+
 def safe_float(value: str):
     try:
         return float(value)
@@ -181,20 +205,21 @@ class GUI:
         state_frame = tk.Frame(header)
         state_frame.pack(side="left", padx=(0, 12))
 
-        tk.Label(state_frame, text="Orchestrator state:").pack(side="left")
-        self.state_canvas = tk.Canvas(
-            state_frame, width=140, height=40, bg="white", highlightthickness=0
-        )
-        self.state_canvas.pack(side="left", padx=6)
-        self.orch_state_rect = self.state_canvas.create_rectangle(
-            2, 2, 138, 38, fill="gray", outline="black", width=2
-        )
-        self.orch_state_text = self.state_canvas.create_text(
-            70, 20, text="NONE", fill="white", font=("Helvetica", 12, "bold")
-        )
-        self.orch_cal_text = self.state_canvas.create_text(
-            70, 20, text="", fill="white", font=("Helvetica", 12, "bold")
-        )
+        tk.Label(state_frame, text="Orchestrator state:").pack(side="left", padx=(0, 6))
+
+        # One individual light per State: lit with its own colour when the
+        # orchestrator is in that state, dim gray otherwise.
+        self._state_lights = {}
+        for st in STATE_LIGHT_ORDER:
+            cell = tk.Frame(state_frame)
+            cell.pack(side="left", padx=4)
+            cv = tk.Canvas(cell, width=34, height=34, highlightthickness=0)
+            cv.pack()
+            oval = cv.create_oval(
+                3, 3, 31, 31, fill=LIGHT_OFF_COLOR, outline="black", width=2
+            )
+            tk.Label(cell, text=st.name_pt(), font=("Helvetica", 8, "bold")).pack()
+            self._state_lights[st] = (cv, oval)
 
         # --- right: countdown timer ---
         self.timer_label = tk.Label(
@@ -239,16 +264,14 @@ class GUI:
         bar = tk.Frame(tab)
         bar.pack(fill="x", padx=6, pady=6)
 
-        tk.Button(bar, text="Start", command=self.start).pack(
-            side="left", padx=2)
-        tk.Button(bar, text="Stop", command=self.stop).pack(
-            side="left", padx=2)
-        tk.Button(bar, text="Velocity mode", command=self.velocity_mode).pack(
+        tk.Button(bar, text="Inicial", command=self.start).pack(side="left", padx=2)
+        tk.Button(bar, text="Pausar", command=self.stop).pack(side="left", padx=2)
+        tk.Button(bar, text="Definir Velocidade", command=self.velocity_mode).pack(
             side="left", padx=2
         )
-        tk.Button(bar, text="Position mode", command=self.orch.commit_pos_profile).pack(
-            side="left", padx=2
-        )
+        # tk.Button(bar, text="Definir Posição", command=self.orch.commit_pos_profile).pack(
+        #    side="left", padx=2
+        # )
         # ----- channel selector -----
         tk.Label(bar, text="Channel:").pack(side="left", padx=(12, 2))
         self.channel_var = tk.StringVar()
@@ -256,8 +279,7 @@ class GUI:
             bar, textvariable=self.channel_var, state="readonly", width=22
         )
         self.channel_combo.pack(side="left", padx=2)
-        self.channel_combo.bind("<<ComboboxSelected>>",
-                                self._on_channel_selected)
+        self.channel_combo.bind("<<ComboboxSelected>>", self._on_channel_selected)
         self._refresh_channel_combo()
 
         # ----- plot -----
@@ -268,12 +290,10 @@ class GUI:
 
         rate = self.orch.sensors.rate_hz
         WINDOW_TIME = 10  # 10 seconds
-        self.w_size = int(WINDOW_TIME*rate)
+        self.w_size = int(WINDOW_TIME * rate)
         self.data = deque([0.0] * self.w_size, maxlen=self.w_size)
         x_data = np.linspace(0, WINDOW_TIME, self.w_size)
-        (self.line_1,) = self.ax.plot(
-            x_data, self.data, color="#007acc", linewidth=1.8
-        )
+        (self.line_1,) = self.ax.plot(x_data, self.data, color="#007acc", linewidth=1.8)
         self.ax.set_xlabel("Time [s]")
         self._update_ylabel()
         self.ax.set_xlim(0, self.w_size)
@@ -290,8 +310,7 @@ class GUI:
         configs = ttk.LabelFrame(tab, text="Configuration")
         configs.pack(fill="x", padx=10, pady=8)
 
-        ttk.Label(configs, text="Config path:").grid(
-            row=0, column=0, sticky="w", **pad)
+        ttk.Label(configs, text="Config path:").grid(row=0, column=0, sticky="w", **pad)
         self.cfg_path_entry = ttk.Entry(configs, width=10)
         self.cfg_path_entry.grid(row=0, column=1, sticky="w", **pad)
         self.cfg_path_entry.insert(0, "config.txt")
@@ -318,13 +337,11 @@ class GUI:
         profile = ttk.LabelFrame(tab, text="Configuration")
         profile.pack(fill="x", padx=10, pady=8)
 
-        ttk.Label(profile, text="Fator A:").grid(
-            row=0, column=0, sticky="w", **pad)
+        ttk.Label(profile, text="Fator A:").grid(row=0, column=0, sticky="w", **pad)
         self.a_factor_entry = ttk.Entry(profile, width=10)
         self.a_factor_entry.grid(row=0, column=1, sticky="w", **pad)
 
-        ttk.Label(profile, text="Fator B:").grid(
-            row=0, column=2, sticky="w", **pad)
+        ttk.Label(profile, text="Fator B:").grid(row=0, column=2, sticky="w", **pad)
         self.b_factor_entry = ttk.Entry(profile, width=10)
         self.b_factor_entry.grid(row=0, column=3, sticky="w", **pad)
 
@@ -341,18 +358,14 @@ class GUI:
         self.time_entry.bind("<KeyRelease>", lambda e: self._on_time_changed())
 
         # --- output path ---
-        ttk.Label(profile, text="Output path:").grid(
-            row=2, column=0, sticky="w", **pad)
+        ttk.Label(profile, text="Output path:").grid(row=2, column=0, sticky="w", **pad)
         self.output_path = ttk.Entry(profile, width=50)
         self.output_path.insert(0, OUT_CSV)
-        self.output_path.grid(
-            row=2, column=1, columnspan=3, sticky="we", **pad)
+        self.output_path.grid(row=2, column=1, columnspan=3, sticky="we", **pad)
 
         # Bind changes on A and B entries to redraw the plot
-        self.a_factor_entry.bind(
-            "<KeyRelease>", lambda e: self._update_curve_view())
-        self.b_factor_entry.bind(
-            "<KeyRelease>", lambda e: self._update_curve_view())
+        self.a_factor_entry.bind("<KeyRelease>", lambda e: self._update_curve_view())
+        self.b_factor_entry.bind("<KeyRelease>", lambda e: self._update_curve_view())
 
         # --- embedded plot area ---
         self.plan_fig = Figure(figsize=(10, 6), dpi=100)
@@ -430,8 +443,7 @@ class GUI:
         self.plan_ax_fft.plot(freqs_pos, amp_pos, "r-", linewidth=1.5)
         self.plan_ax_fft.set_xlabel("Frequency (cycles per unit x)")
         self.plan_ax_fft.set_ylabel("Amplitude")
-        self.plan_ax_fft.set_title(
-            "FFT of f(x) (one-sided amplitude spectrum)")
+        self.plan_ax_fft.set_title("FFT of f(x) (one-sided amplitude spectrum)")
         self.plan_ax_fft.grid(True, alpha=0.3)
 
         if len(amp_pos) > 1:
@@ -483,8 +495,7 @@ class GUI:
             ttk.Button(
                 ch_frame,
                 text="Capturar Sinal",
-                command=lambda e=ref_entry: self.orch.ref_point(
-                    safe_float(e.get())),
+                command=lambda e=ref_entry: self.orch.ref_point(safe_float(e.get())),
             ).grid(row=1, column=2, **pad)
 
     # ------------------------------------------------------------------
@@ -615,13 +626,11 @@ class GUI:
     def _on_time_changed(self):
         # Só atualiza o display se não houver ensaio em andamento
         if not self._running:
-            self.timer_label.config(text=format_mmss(
-                self._timer_seconds()), fg="black")
+            self.timer_label.config(text=format_mmss(self._timer_seconds()), fg="black")
 
     def _reset_timer(self):
         self._timer_t0 = None
-        self.timer_label.config(text=format_mmss(
-            self._timer_seconds()), fg="black")
+        self.timer_label.config(text=format_mmss(self._timer_seconds()), fg="black")
 
     def _update_timer(self) -> bool:
         if self._timer_t0 is None:
@@ -667,7 +676,7 @@ class GUI:
             self._timer_t0 = None  # freeze the display (at 00:00)
 
     def finish(self):
-        self.orch.stop()
+        self.orch.finish()
         self._running = False
         self._close_csv()
         self._reset_timer()
@@ -716,8 +725,7 @@ class GUI:
                         self._t_data.append(now)
                         self._y_data.append(val)
 
-                    self.line_1.set_data(
-                        range(len(self.data)), list(self.data))
+                    self.line_1.set_data(range(len(self.data)), list(self.data))
                     self.ax.relim()
                     self.ax.autoscale_view(scalex=False, scaley=True)
                     self.canvas.draw_idle()
@@ -725,27 +733,14 @@ class GUI:
                 self._update_timer()
 
             # state indicator lives in the header now
-            fill = "gray"
             orc_state = self.orch.check_state()
-            match orc_state:
-                case State.INIT:
-                    fill = "gray"
-                case State.IDLE:
-                    fill = "blue"
-                case State.ERROR:
-                    fill = "red"
-                case State.STOP:
-                    fill = "green"
-                case State.CALIBRATING:
-                    fill = "yellow"
-                case State.READY:
-                    fill = "green"
-                case State.RUNNING:
-                    fill = "yellow"
-            self.state_canvas.itemconfig(
-                self.orch_state_text, text=orc_state.name)
-            self.state_canvas.itemconfig(self.orch_state_rect, fill=fill)
+            for st, (cv, oval) in self._state_lights.items():
+                cv.itemconfig(
+                    oval,
+                    fill=STATE_LIGHT_COLORS[st] if st is orc_state else LIGHT_OFF_COLOR,
+                )
         except Exception as e:
+            raise e
             print("redraw error:", e)
 
         self._after_id = self.root.after(INTERVAL_MS, self.redraw)
@@ -765,10 +760,6 @@ class GUI:
 
 
 def main():
-    # config = parse_config("config.txt")
-    # gui = GUI(config)
-    # gui.run()
-    # exit()
     with HardwareSim(fail_prop=0.0) as rig:
         rig.set_channel(1, 500, 10)
         gui = GUI(rig.make_config())

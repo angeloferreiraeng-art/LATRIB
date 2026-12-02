@@ -7,8 +7,6 @@ from pymodbus.client import ModbusSerialClient
 from pymodbus.exceptions import ModbusException
 import numpy as np
 import math
-import matplotlib.pyplot as plt
-
 
 # ---------------------------------------------------------------------------
 # Module-level constants
@@ -440,7 +438,7 @@ class Motor:
         """
         return self._read(ADDR_ENCODER_ANGLE)
 
-    def start(self) -> None:
+    def start(self) -> bool:
         """Enable the drive and transition to the ``"RUN"`` state.
 
         Raises:
@@ -448,15 +446,24 @@ class Motor:
         """
         print(f":::::STARTING MOTOR WITH MODE {self.mode}::::::")
         if self.mode == "NONE":
-            raise RuntimeError("Trying to run motor on undefined mode.")
-        self._write(ADDR_VDI_LEVEL, 0b11)
-        self.state = "RUN"
+            return False
+        try:
+            self._write(ADDR_VDI_LEVEL, 0b11)
+            self.state = "RUN"
+            return True
+        except Exception as e:
+            print("Motor start failed with exception:", e)
+            return False
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
         """Disable the drive and transition to the ``"STOP"`` state."""
-        print(":::::STOPING MOTOR::::::")
-        self._write(ADDR_VDI_LEVEL, 0)
-        self.state = "STOP"
+        try:
+            self._write(ADDR_VDI_LEVEL, 0)
+            self.state = "STOP"
+            return True
+        except Exception as e:
+            print("Exception stoping the motor:", e)
+            return False
 
     def analog_mode(self) -> None:
         """Configure the drive for analog speed control.
@@ -593,43 +600,47 @@ class Motor:
         assert len(speeds) == len(full_times), "VEL CONTROL THING BROKE"
         self.vel_ctrl_unchecked(list(full_times), list(speeds))
 
-    def set_vel_profile(self) -> None:
+    def set_vel_profile(self) -> bool:
         """Build and upload a default 8-segment velocity profile.
 
         Uses :attr:`a_factor` and :attr:`b_factor` with a fixed 50 RPM
         stroke and 1-second segments. On return, :attr:`mode` is
         ``"VEL_CTRL"``.
         """
-        print(f"SETTING RPOFILE: FACTOR A: {self.a_factor} ; FACTOR B: {self.b_factor}")
-        NUM_SEGMENTS: int = 8
-        SEG_TIME: float = 1
-        times: np.ndarray = np.ones(NUM_SEGMENTS) * SEG_TIME
-        half_period: float = float(np.sum(times) / 10)
-        print("period", 2 * half_period)
-        STROKE_SIZE: int = 50 / 4  # rpm
-        omega: float = np.pi / half_period
-        print("omega", omega)
-        modifier: float = peak_integral(self.a_factor, self.b_factor)
-        max_rpm: float = 0.5 * STROKE_SIZE / modifier
-        f: Callable[[float], float] = peak_generator(
-            omega, self.a_factor, self.b_factor, max_rpm=max_rpm
-        )
-        v_plus: List[int] = []
-        v_minus: List[int] = []
-        t: float = 0.0
-        for dt in times:
-            t += dt / 10
-            speed: int = int(np.floor(f(t)))
-            print(speed)
-            assert speed >= 0, "HALFSTROKE SPEED NEEDS TO BE POSITIVE."
-            v_plus.append(speed)
-            v_minus.append(-speed)
-        speeds: np.ndarray = np.append(v_plus, np.flip(v_minus))
-        full_times: np.ndarray = np.append(times, times)
-        print(speeds)
-        assert len(speeds) == len(full_times), "VEL CONTROL THING BROKE"
-        self.vel_ctrl_unchecked(list(full_times), list(speeds))
-        self.mode = "VEL_CTRL"
+        try:
+            NUM_SEGMENTS: int = 8
+            SEG_TIME: float = 1
+            times: np.ndarray = np.ones(NUM_SEGMENTS) * SEG_TIME
+            half_period: float = float(np.sum(times) / 10)
+            print("period", 2 * half_period)
+            STROKE_SIZE: int = 50 / 4  # rpm
+            omega: float = np.pi / half_period
+            print("omega", omega)
+            modifier: float = peak_integral(self.a_factor, self.b_factor)
+            max_rpm: float = 0.5 * STROKE_SIZE / modifier
+            f: Callable[[float], float] = peak_generator(
+                omega, self.a_factor, self.b_factor, max_rpm=max_rpm
+            )
+            v_plus: List[int] = []
+            v_minus: List[int] = []
+            t: float = 0.0
+            for dt in times:
+                t += dt / 10
+                speed: int = int(np.floor(f(t)))
+                print(speed)
+                assert speed >= 0, "HALFSTROKE SPEED NEEDS TO BE POSITIVE."
+                v_plus.append(speed)
+                v_minus.append(-speed)
+            speeds: np.ndarray = np.append(v_plus, np.flip(v_minus))
+            full_times: np.ndarray = np.append(times, times)
+            print(speeds)
+            assert len(speeds) == len(full_times), "VEL CONTROL THING BROKE"
+            self.vel_ctrl_unchecked(list(full_times), list(speeds))
+            self.mode = "VEL_CTRL"
+            return True
+        except Exception as e:
+            print("Exception trying to set motor control", e)
+            return False
 
     def vel_ctrl_unchecked(
         self,
@@ -649,8 +660,6 @@ class Motor:
         speeds = np.array(speeds)
         times = np.array(times)
         print("INTEGRAL IS:", np.sum(np.abs(speeds) * times))
-        plt.plot(np.cumsum(times), speeds)
-        plt.show()
         print(":::::SETTING SPEED SINE::::::")
         self._write(ADDR_VDI_LEVEL, 0)
         self._write(ADDR_VDI_ENABLE, 1)

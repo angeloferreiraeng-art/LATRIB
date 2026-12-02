@@ -30,11 +30,9 @@ OP_SETCHCFG_R: int = 0x2003
 _HDR: struct.Struct = struct.Struct("<HH")  # PacketCode, Reserved
 _RESP: struct.Struct = struct.Struct("<HHH")  # PacketCode, Reserved, Error
 _ACQ_SETUP: struct.Struct = struct.Struct("<HHfHHHHhh8h")
-_ACQ_SETUP_R: struct.Struct = struct.Struct(
-    "<HHHf")  # + Error, SampleFreq real
+_ACQ_SETUP_R: struct.Struct = struct.Struct("<HHHf")  # + Error, SampleFreq real
 _SET_CH: struct.Struct = struct.Struct("<HHH6hHHH")
-_DATA_HDR: struct.Struct = struct.Struct(
-    "<HHiifhhiii")  # até Samples[] (32 bytes)
+_DATA_HDR: struct.Struct = struct.Struct("<HHiifhhiii")  # até Samples[] (32 bytes)
 
 DATA_HEADER_SIZE: int = _DATA_HDR.size
 DATA_MAX_SAMPLES: int = 720
@@ -108,8 +106,7 @@ def parse_pack(
     flat: list[int] = list(
         struct.unpack_from("<%dh" % (bursts * stride), bytes, DATA_HEADER_SIZE)
     )
-    data: list[list[int]] = [
-        flat[b * stride: (b + 1) * stride] for b in range(bursts)]
+    data: list[list[int]] = [flat[b * stride : (b + 1) * stride] for b in range(bursts)]
     transposed: list[list[int]] = [list(row) for row in zip(*data)]
     assert len(transposed) == n_channels, (
         "ERROR: Transposed parsed frame has wrong size"
@@ -495,8 +492,7 @@ class Sensors:
             RuntimeError: Se o envio UDP for incompleto ou a configuração de
                 algum canal for truncada.
         """
-        print(f"Connecting to Datalogger at IP {
-              config.ip_address} PORT {config.port}")
+        print(f"Connecting to Datalogger at IP {config.ip_address} PORT {config.port}")
         self.address: tuple[str, int] = (config.ip_address, config.port)
         self.rate_hz: float = config.rate_hz
         self.samples_per_pack: int = config.n_bursts_pack
@@ -626,16 +622,16 @@ class Sensors:
                 continue
             if code != OP_ACQSETUP_R:
                 continue
-            assert len(resp) == _ACQ_SETUP_R.size, (
-                f"resposta AcqSetup truncada, expect :{
-                    _ACQ_SETUP_R.size}, got {len(resp)}"
-            )
+            assert (
+                len(resp) == _ACQ_SETUP_R.size
+            ), f"resposta AcqSetup truncada, expect :{_ACQ_SETUP_R.size}, got {
+                len(resp)
+            }"
             _, _, err, real = _ACQ_SETUP_R.unpack_from(resp)
             if err != 0:
                 raise RuntimeError(f"AcqSetup falhou (erro {err})")
             if abs(real - rate_hz) > 1e-6 * max(rate_hz, 1.0):
-                print(f"frequência pedida {
-                      rate_hz:.3f} Hz, real {real:.3f} Hz")
+                print(f"frequência pedida {rate_hz:.3f} Hz, real {real:.3f} Hz")
             return real
 
     def acq_setup(self, rate_hz: float, n_bursts: int = 1) -> float:
@@ -696,15 +692,15 @@ class Sensors:
             max_cutoff: Cutoff máximo permitido (Hz).
         """
         self.flush()
-        samples = self.read_many_raw(n_samples)
+        samples = self.read_many_raw(128)  # n_samples)
+        print(samples.shape)
         signal_data: np.ndarray = samples[:, idx]
 
         # Detrend, window, and compute one-sided FFT magnitude
         detrended: np.ndarray = signal_data - np.mean(signal_data)
         windowed: np.ndarray = detrended * np.hanning(len(detrended))
         fft_vals: np.ndarray = np.abs(np.fft.rfft(windowed))
-        freqs: np.ndarray = np.fft.rfftfreq(
-            len(detrended), d=1.0 / self.rate_hz)
+        freqs: np.ndarray = np.fft.rfftfreq(len(detrended), d=1.0 / self.rate_hz)
 
         # Focus on frequencies above min_freq to ignore near-DC drift
         mask: np.ndarray = freqs >= min_freq
@@ -715,8 +711,7 @@ class Sensors:
         if len(valid_mags) >= 3:
             median_mag: float = np.median(valid_mags)
             mad: float = np.median(np.abs(valid_mags - median_mag))
-            threshold: float = max(
-                median_mag + 3.0 * mad, 0.15 * np.max(valid_mags))
+            threshold: float = max(median_mag + 3.0 * mad, 0.15 * np.max(valid_mags))
 
             peaks: np.ndarray = (
                 np.where(
@@ -748,17 +743,27 @@ class Sensors:
         )
         self.filters[idx] = BiQuadFilter(self.rate_hz, new_cutoff, 1.0)
 
-    def start(self) -> None:
+    def start(self) -> bool:
         """Envia o comando AcqStart para iniciar a aquisição."""
         # self.flush()
-        payload: bytes = _HDR.pack(OP_ACQSTART, 0)
-        # self.sock.setblocking(False)
-        self.sock.sendto(payload, self.address)
+        try:
+            payload: bytes = _HDR.pack(OP_ACQSTART, 0)
+            # self.sock.setblocking(False)
+            self.sock.sendto(payload, self.address)
+            return True
+        except Exception as e:
+            print("Sensor start exception:", e)
+            return False
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
         """Envia o comando AcqStop para parar a aquisição."""
-        payload: bytes = _HDR.pack(OP_ACQSTOP, 0)
-        self.sock.sendto(payload, self.address)
+        try:
+            payload: bytes = _HDR.pack(OP_ACQSTOP, 0)
+            self.sock.sendto(payload, self.address)
+            return True
+        except Exception as e:
+            print("Found exception stoping datalogger:", e)
+            return False
 
     def set_filter(self, idx: int, cutoff: float) -> None:
         """Substitui o filtro de um canal por um novo com o cutoff dado.
@@ -790,83 +795,50 @@ class Sensors:
         new_converter: Converter = Converter(offset, gain)
         self.converters[idx] = new_converter
 
-    def read(self) -> np.ndarray:
-        """Lê o próximo frame, filtra e converte cada canal.
+    def read_many(self) -> np.ndarray:
+        """Lê todos os frames disponíveis, filtra e converte cada canal.
+
+        Args:
+            **kwargs: Argumentos repassados para ``read_many_raw`` (ex.:
+                ``drain_timeout``, ``max_errors``, ``allow_empty``).
 
         Returns:
-            Array de ``N_CHANNELS`` valores calibrados.
+            Array 2D de formato ``(n_frames, N_CHANNELS)`` com valores calibrados.
         """
-        raw: np.ndarray = self.read_nice()
-        out_data: list[float] = []  # np.zeros(N_CHANNELS)
-        for i in range(N_CHANNELS):
-            r: float = raw[i]
-            f: BiQuadFilter = self.filters[i]
-            c: Converter = self.converters[i]
-            # val_f: float = f.process(r)
-            val_c: float = c.process(r)
-            out_data.append(val_c)
-        return np.array(out_data)
+        n_samples = 32
+        raw: np.ndarray = self.read_many_raw(n_samples=n_samples)
+        out_data: np.ndarray = np.empty((n_samples, N_CHANNELS), dtype=float)
+        for ch_idx in range(N_CHANNELS):
+            r = raw[ch_idx, :]
+            f: BiQuadFilter = self.filters[ch_idx]
+            c: Converter = self.converters[ch_idx]
+            val_f: np.ndarray = f.process_block(r)
+            val_c: np.ndarray = c.process_block(val_f)
+            # val_c: float = c.process_block(r)
+            out_data[:, ch_idx] = val_c
+        return out_data
 
-    def read_nice(self) -> np.ndarray:
-        """Lê uma média de frames e aplica filtro/conversão por canal.
-
-        Returns:
-            Array de ``N_CHANNELS`` valores calibrados (média de 16 frames).
-        """
-        raw: np.ndarray = self.read_buffered()
-        out_data: list[float] = []  # np.zeros(N_CHANNELS)
-        for i in range(N_CHANNELS):
-            r: float = raw[i]
-            f: BiQuadFilter = self.filters[i]
-            c: Converter = self.converters[i]
-            val_f: float = f.process(r)
-            val_c: float = c.process(val_f)
-            out_data.append(val_c)
-        #   if i == 3:
-        #        print(f"raw {r}, filtered {val_f}, converter {val_c}")
-
-        return np.array(out_data)
-
-    def read_raw(self) -> np.ndarray:
-        """Lê até obter um frame válido, ignorando exceções.
-
-        Returns:
-            Array de ``N_CHANNELS`` valores brutos (média dos bursts).
-        """
-        limit = 1000
-        for i in range(limit):
-            try:
-                return self.read_unchecked()
-            except Exception as e:
-                print(f"Reading exception :{e}")
-                pass
-        raise RuntimeError(
-            f"Reached read retry limit of {limit}, connection is likely dead."
-        )
-
-    def read_many_raw(
-        self,
-        n_samples: int = 32,
-        log_errors=True
-    ) -> np.ndarray:
+    def read_many_raw(self, n_samples: int = 256, log_errors=True) -> np.ndarray:
         """Reads raw samples from the socket until ``n_samples`` per channel
         have been collected (samples, not bursts).
 
         Returns:
-            2D array of shape ``(n_samples, N_CHANNELS)``.
+            2D array of shape ``(N_CHANNELS, n_samples)``.
         """
-        collected = []  # list of 1D arrays, each of shape (N_CHANNELS,)
-        while sum(len(chunk) for chunk in collected) < n_samples:
+        collected = []  # list of arrays, each of shape (N_CHANNELS, burst_samples)
+        total = 0  # samples collected per channel so far
+        while total < n_samples:
             try:
-                chunk = self.read_unchecked()  # (burst_samples, N_CHANNELS)
+                chunk = self.read_unchecked()  # (N_CHANNELS, burst_samples)
                 collected.append(chunk)
+                total += chunk.shape[1]
             except Exception as e:
                 if log_errors:
                     print(f"Reading exception :{e}")
                 continue
 
-        data = np.concatenate(collected, axis=0)
-        return data[:n_samples]
+        data = np.concatenate(collected, axis=1)  # (N_CHANNELS, total)
+        return data[:, :n_samples]  # trim extra samples on axis 1
 
     def read_unchecked(self) -> np.ndarray:
         """Reads the next burst without error handling.
@@ -884,45 +856,6 @@ class Sensors:
         # (burst_samples, N_CHANNELS)
         blocks: np.ndarray = parse_pack(raw, N_CHANNELS)
         return np.asarray(blocks, dtype=float)
-
-    def read_many(self) -> np.ndarray:
-        """Lê todos os frames disponíveis, filtra e converte cada canal.
-
-        Args:
-            **kwargs: Argumentos repassados para ``read_many_raw`` (ex.:
-                ``drain_timeout``, ``max_errors``, ``allow_empty``).
-
-        Returns:
-            Array 2D de formato ``(n_frames, N_CHANNELS)`` com valores calibrados.
-        """
-        n_samples = 32
-        raw: np.ndarray = self.read_many_raw(n_samples=n_samples)
-        out_data: np.ndarray = np.empty((n_samples, N_CHANNELS), dtype=float)
-        for ch_idx in range(N_CHANNELS):
-            r = raw[:, ch_idx]
-            f: BiQuadFilter = self.filters[ch_idx]
-            c: Converter = self.converters[ch_idx]
-            val_f: float = f.process_block(r)
-            val_c: float = c.process_block(val_f)
-            # val_c: float = c.process_block(r)
-            out_data[:, ch_idx] = val_c
-        return out_data
-
-    def read_buffered(self, b_size: int = 16) -> np.ndarray:
-        """Lê ``b_size`` frames e retorna a média por canal.
-
-        Args:
-            b_size: Número de frames a acumular.
-
-        Returns:
-            Array de ``N_CHANNELS`` médias.
-        """
-        out: np.ndarray = np.zeros((N_CHANNELS, b_size))
-        for i in range(b_size):
-            frame: np.ndarray = self.read_raw()
-            out[:, i] = frame
-        mean: np.ndarray = np.mean(out, axis=1)
-        return mean
 
     def flush(self) -> None:
         """Descarta todos os datagramas pendentes no socket."""
@@ -951,8 +884,7 @@ class Sensors:
             dst[f"SENSORS_CHANNEL{i}_GAIN"] = str(self.converters[i].gain)
             dst[f"SENSORS_CHANNEL{i}_OFFSET"] = str(self.converters[i].offset)
             dst[f"SENSORS_CHANNEL{i}_CUTOFF"] = str(self.filters[i].cutoff)
-            dst[f"SENSORS_CHANNEL{i}_RESONANCE"] = str(
-                self.filters[i].resonance)
+            dst[f"SENSORS_CHANNEL{i}_RESONANCE"] = str(self.filters[i].resonance)
             dst[f"SENSORS_CHANNEL{i}_TYPE"] = str(self.types[i])
             # static values come from the stored config
             dst[f"SENSORS_CHANNEL{i}_LPF"] = str(cfg.i_lpf)

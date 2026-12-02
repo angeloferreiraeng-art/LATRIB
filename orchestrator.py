@@ -20,6 +20,207 @@ from typing import Any, Dict, List, Optional, Tuple
 N_CHANNELS: int = 8
 
 
+class GRAFCET:
+    m0 = True
+    m1 = False
+    m2 = False
+    m3 = False
+    m4 = False
+    m5 = False
+    m6 = False
+
+    def transitions(
+        self,
+        in_motor_conn: bool = False,
+        in_datalogger_conn: bool = False,
+        in_motor_resp_ok: bool = False,
+        in_datalogger_resp_ok: bool = False,
+        in_timer_out: bool = False,
+        button_def_velocity: bool = False,
+        button_start: bool = False,
+        button_stop: bool = False,
+    ) -> None:
+        b1 = button_def_velocity
+        b2 = button_start
+        b3 = button_stop
+
+        e1 = in_motor_conn
+        e2 = in_datalogger_conn
+        e3 = in_motor_resp_ok
+        e4 = in_datalogger_resp_ok
+        e5 = in_timer_out
+
+        m0 = self.m0
+        m1 = self.m1
+        m2 = self.m2
+        m3 = self.m3
+        m4 = self.m4
+        m5 = self.m5
+        m6 = self.m6
+
+        # Interlock: exactly one memory may be active, otherwise go to step 6.
+        assert m0 + m1 + m2 + m3 + m4 + m5 + m6 == 1, (
+            "Intertravamento do GRAFCET falhou."
+        )
+        print("STATE BEFORE TRANS:", self.name_pt())
+
+        print("CONN STUFF:", e3, e4)
+        # Step 0 -> 6 / 1
+        if m0 and not (e1 and e2):
+            self.m6 = True
+            self.m0 = False
+
+        elif m0 and e1 and e2:
+            self.m1 = True
+            self.m0 = False
+
+        # Step 1 -> 6 / 2
+        if m1 and b1 and not e3:
+            self.m6 = True
+            self.m1 = False
+
+        if m1 and b1 and e3:
+            self.m2 = True
+            self.m1 = False
+
+        if m2 and b2 and e3 and e4:
+            self.m3 = True
+            self.m2 = False
+
+        # Step 2 -> 6 / 3
+        if m2 and b2 and not (e3 and e4):
+            self.m6 = True
+            self.m2 = False
+
+        if m3 and e5 and e3 and e4:
+            self.m5 = True
+            self.m3 = False
+
+        if m3 and e5 and not (e3 and e4):
+            self.m6 = True
+            self.m3 = False
+
+        if m3 and b3 and e3 and e4:
+            self.m4 = True
+            self.m3 = False
+
+        if m3 and b3 and not (e3 and e4):
+            print("fail here")
+            self.m6 = True
+            self.m3 = False
+
+        if m4 and b2 and e3 and e4:
+            self.m3 = True
+            self.m4 = False
+
+        if m4 and b2 and not (e3 and e4):
+            self.m6 = True
+            self.m4 = False
+
+        if m5:
+            self.m0 = True
+            self.m5 = False
+
+        if m6:
+            self.m0 = True
+            self.m6 = False
+        print("STATE AFTER TRANS:", self.name_pt())
+
+    def outputs(
+        self,
+        in_motor_conn: bool = False,
+        in_datalogger_conn: bool = False,
+        in_motor_resp_ok: bool = False,
+        in_datalogger_resp_ok: bool = False,
+        in_timer_out: bool = False,
+        button_def_velocity: bool = False,
+        button_start: bool = False,
+        button_stop: bool = False,
+    ):
+
+        b1 = button_def_velocity
+        b2 = button_start
+        b3 = button_stop
+
+        e1 = in_motor_conn
+        e2 = in_datalogger_conn
+        e3 = in_motor_resp_ok
+        e4 = in_datalogger_resp_ok
+        e5 = in_timer_out
+
+        s0 = False
+        s1 = False
+        s2 = False
+        s3 = False
+        s4 = False
+        s5 = False
+        s6 = False
+        s7 = False
+        s8 = False
+        s9 = False
+        s10 = False
+        s11 = False
+        s12 = False
+        s13 = False
+        s14 = False
+
+        if self.m0:
+            s0 = True
+        if self.m1:
+            s1 = True
+        if self.m2:
+            s2 = True
+        if self.m3:
+            s3 = True
+        if self.m4:
+            s4 = True
+        if self.m5:
+            s5 = True
+        if self.m6:
+            s6 = True
+
+        if self.m1 and b1:
+            s7 = True
+        if self.m2 and b2:
+            s8 = True
+            s9 = True
+            s10 = True
+        if self.m3 and b3:
+            s11 = True
+            s12 = True
+        if self.m3 and e5:
+            s11 = True
+            s12 = True
+            s13 = True
+        if self.m4 and b2:
+            s8 = True
+            s9 = True
+            s10 = True
+        if self.m5:
+            s13 = True
+
+        return [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13]
+
+    def allow_read(self) -> bool:
+        return self.m3
+
+    def name_pt(self):
+        if self.m0:
+            return "Inicial"
+        if self.m1:
+            return "Conectado"
+        if self.m2:
+            return "Pronto"
+        if self.m3:
+            return "Executando"
+        if self.m4:
+            return "Pausado"
+        if self.m5:
+            return "Concluido"
+        if self.m6:
+            return "Erro"
+
+
 class State(Enum):
     """High-level state of the :class:`Orchestrator`.
 
@@ -34,13 +235,33 @@ class State(Enum):
         STOP: Stopped after a run.
     """
 
-    INIT = 0
-    ERROR = -1
-    IDLE = (1,)  # NOTE: accidental tuple; preserved for compatibility
-    READY = 2
-    RUNNING = 3
+    INIT = 0  # 0
+    IDLE = (1,)  # conectado  # NOTE: accidental tuple; preserved for compatibility
+    READY = 2  # vel definida
+    RUNNING = 3  # iniciado
+    STOP = 5  # pausado
+    FINISHED = 6  # concluido
     CALIBRATING = 4
-    STOP = 5
+    ERROR = -1
+
+    def name_pt(self):
+        match self:
+            case State.INIT:
+                return "Começo"
+            case State.IDLE:
+                return "Conectado"
+            case State.READY:
+                return "Pronto"
+            case State.RUNNING:
+                return "Iniciado"
+            case State.STOP:
+                return "Pausado"
+            case State.FINISHED:
+                return "Concluido"
+            case State.CALIBRATING:
+                return "Calibrando"
+            case State.ERROR:
+                return "Erro"
 
 
 def parse_config(path: Path) -> Dict[str, str]:
@@ -97,6 +318,7 @@ class Orchestrator:
     """
 
     state: State = State.INIT
+    grafcet = GRAFCET()
 
     def __init__(self, config: Optional[Dict[str, str]] = None) -> None:
         """Construct the orchestrator and its subsystems.
@@ -111,16 +333,15 @@ class Orchestrator:
         if config is None:
             print("No config given, using default values.")
             self.last_calibration: str = "NEVER"
-            self.enables: List[bool] = [False for _ in range(N_CHANNELS)]
-            self.ch_names: List[str] = ["UNDEFINED" for _ in range(N_CHANNELS)]
+            self.enables: list[bool] = [False for _ in range(N_CHANNELS)]
+            self.ch_names: list[str] = ["UNDEFINED" for _ in range(N_CHANNELS)]
         else:
             self.last_calibration = config["SYSTEM_LAST_CALIBRATION_DATE"]
             self.enables, self.ch_names = [], []
             for i in range(N_CHANNELS):
                 print(config[f"SYSTEM_CHANNEL{i}_ENABLE"])
                 enable: bool = (
-                    True if config[f"SYSTEM_CHANNEL{
-                        i}_ENABLE"] == "True" else False
+                    True if config[f"SYSTEM_CHANNEL{i}_ENABLE"] == "True" else False
                 )
                 self.enables.append(enable)
                 self.ch_names.append(config[f"SYSTEM_CHANNEL{i}_NAME"])
@@ -128,34 +349,49 @@ class Orchestrator:
         self.channel_idx: int = 0
         self.read_list: List[float] = []
         self.ref_list: List[float] = []
-        s_config: SensorsConfig = (
-            SensorsConfig() if config is None else SensorsConfig.from_config(config)
-        )
-        self.sensors: Sensors = Sensors(s_config)
-        m_config: MotorConfig = (
-            MotorConfig() if config is None else MotorConfig.from_config(config)
-        )
-        self.motor: Motor = Motor(m_config)
 
+        e1 = False
+        try:
+            m_config: MotorConfig = (
+                MotorConfig() if config is None else MotorConfig.from_config(config)
+            )
+            self.motor: Motor = Motor(m_config)
+            e1 = True
+        except Exception as e:
+            print("Exception while connection to motor:", e)
+            e1 = False
+
+        e2 = False
+        try:
+            s_config: SensorsConfig = (
+                SensorsConfig() if config is None else SensorsConfig.from_config(config)
+            )
+            self.sensors: Sensors = Sensors(s_config)
+            e2 = True
+        except Exception as e:
+            print("Exception while connecting to sensors:", e)
+            e2 = False
+
+        self.grafcet.transitions(in_motor_conn=e1, in_datalogger_conn=e2)
         self.state = State.IDLE
         print(self.enables)
 
     def eval_state(
         self,
+        in_motor_conn: bool = False,
+        in_datalogger_conn: bool = False,
+        in_motor_resp_ok: bool = False,
+        in_datalogger_resp_ok: bool = False,
+        in_timer_out: bool = False,
+        button_def_velocity: bool = False,
+        button_start: bool = False,
+        button_stop: bool = False,
         init_ok: bool = False,
         start_on: bool = False,
         stop_on: bool = False,
         calibrate_on: bool = False,
     ) -> None:
-        """Evaluate the state-machine transition from the current state.
 
-        Args:
-            init_ok: Whether initialization succeeded.
-            start_on: Whether a start request is currently asserted.
-            stop_on: Whether a stop request is currently asserted.
-            calibrate_on: Whether a calibration request is asserted.
-                Currently unused by the transition table.
-        """
         match self.state:
             case State.ERROR:
                 return
@@ -213,8 +449,8 @@ class Orchestrator:
         if self.state == State.CALIBRATING:
             print("CHANNEL", self.channel_idx)
             self.sensors.flush()
-            frame = self.sensors.read_buffered()
-            read: float = frame[self.channel_idx]
+            frame = self.sensors.read_many_raw()
+            read: float = np.mean(frame[self.channel_idx])
             print(value, read)
             self.ref_list.append(value)
             self.read_list.append(read)
@@ -255,45 +491,19 @@ class Orchestrator:
 
     def commit_profile(self) -> None:
         """Upload the default velocity profile and transition to READY."""
-        try:
-            self.motor.set_vel_profile()
-            self.state = State.READY
-        except Exception as e:
-            print(f"Received Exception:{e}")
-            self.state = State.ERROR
-
-    def commit_pos_profile(self) -> None:
-        """Upload the default position profile and transition to READY."""
-        try:
-            self.motor.set_pos_profile()
-            self.state = State.READY
-        except Exception as e:
-            print(f"Received Exception:{e}")
-            self.state = State.ERROR
-
-    def dump_config(self, path: Path) -> None:
-        """Write the current configuration to a key-value file.
-
-        Args:
-            path: Destination file path.
-        """
-        cfg: Dict[str, str] = {}
-
-        cfg["SYSTEM_LAST_CALIBRATION_DATE"] = self.last_calibration
-        for i in range(N_CHANNELS):
-            cfg[f"SYSTEM_CHANNEL{i}_ENABLE"] = str(self.enables[i])
-            cfg[f"SYSTEM_CHANNEL{i}_NAME"] = str(self.ch_names[i])
-        self.sensors.register_configs(cfg)
-        self.motor.register_configs(cfg)
-        with open(path, "w") as f:
-            for key, value in cfg.items():
-                f.write(f"{key}={value}\n")
+        s = self.grafcet.outputs(button_def_velocity=True)
+        e3 = self.motor.set_vel_profile() if s[1] else False
+        self.grafcet.transitions(button_def_velocity=True, in_motor_resp_ok=e3)
+        print(self.grafcet.name_pt())
 
     def stop(self) -> None:
         """Stop the motor and sensors and transition via the state machine."""
-        self.motor.stop()
-        self.sensors.stop()
-        self.eval_state(stop_on=True)
+        s = self.grafcet.outputs(button_stop=True)
+        e3 = self.motor.stop() if s[11] else False
+        e4 = self.sensors.stop() if s[12] else False
+        self.grafcet.transitions(
+            button_stop=True, in_motor_resp_ok=e3, in_datalogger_resp_ok=e4
+        )
 
     def start(self) -> bool:
         """Start both sensors and motor if the current state permits.
@@ -304,17 +514,25 @@ class Orchestrator:
         Returns:
             ``True`` if the start succeeded, ``False`` otherwise.
         """
-        if self.state == State.RUNNING or self.state == State.ERROR:
-            print(f"Trying to start on state {self.state.name}, ignoring.")
-            return False
+        s = self.grafcet.outputs(button_start=True)
+        e3 = self.motor.start() if s[8] else False
+        e4 = self.sensors.start() if s[9] else False
+        self.grafcet.transitions(
+            button_start=True, in_motor_resp_ok=e3, in_datalogger_resp_ok=e4
+        )
+        return self.grafcet.m3
 
-        else:
-            self.sensors.start()
-            self.motor.start()
-            self.state = State.RUNNING
-            return True
+    def finish(self) -> None:
+        """Stop the motor and sensors and transition via the state machine."""
+        s = self.grafcet.outputs(in_timer_out=True)
 
-    def start_raw(self) -> None:
+        e3 = self.motor.stop() if s[11] else False
+        e4 = self.sensors.stop() if s[12] else False
+        self.grafcet.transitions(
+            in_timer_out=True, in_motor_resp_ok=e3, in_datalogger_resp_ok=e4
+        )
+
+    def start_test(self) -> None:
         """Start the sensors only (no motor), transitioning to RUNNING."""
         self.sensors.start()
         self.state = State.RUNNING
@@ -335,7 +553,10 @@ class Orchestrator:
         omega = self.motor.get_omega()
         f = peak_generator(omega, a, b, max_rpm=max_val)
         step = 0.1
-        def g(x): return f(step * (0.5 + (x // step)))
+
+        def g(x):
+            return f(step * (0.5 + (x // step)))
+
         return g
 
     def reset(self) -> None:
@@ -369,20 +590,6 @@ class Orchestrator:
                 out.append({"number": i, "name": self.ch_names[i]})
         return out
 
-    def read(self):
-        if self.state == State.RUNNING or self.state == State.CALIBRATING:
-            # self.sensors.flush()
-
-            frame = self.sensors.read_nice()
-            out_frame = []
-            for i in range(N_CHANNELS):
-                if self.enables[i]:
-                    out_frame.append(frame[i])
-            return out_frame
-        else:
-            print("Sensors are not activated!")
-            return []
-
     def read_many(self) -> np.ndarray:
         """Lê todos os frames disponíveis apenas dos canais habilitados.
 
@@ -396,8 +603,8 @@ class Orchestrator:
         enabled_indices = [i for i in range(N_CHANNELS) if self.enables[i]]
         n_enabled = len(enabled_indices)
 
-        if self.state in (State.RUNNING, State.CALIBRATING):
-            # self.sensors.flush()
+        # if self.state in (State.RUNNING, State.CALIBRATING):
+        if self.grafcet.allow_read():
             frames: np.ndarray = self.sensors.read_many()
             if frames.shape[0] == 0 or n_enabled == 0:
                 return np.empty((0, n_enabled), dtype=float)
@@ -405,3 +612,30 @@ class Orchestrator:
 
         print("Sensors are not activated!")
         return np.empty((0, n_enabled), dtype=float)
+
+    def commit_pos_profile(self) -> None:
+        """Upload the default position profile and transition to READY."""
+        try:
+            self.motor.set_pos_profile()
+            self.state = State.READY
+        except Exception as e:
+            print(f"Received Exception:{e}")
+            self.state = State.ERROR
+
+    def dump_config(self, path: Path) -> None:
+        """Write the current configuration to a key-value file.
+
+        Args:
+            path: Destination file path.
+        """
+        cfg: Dict[str, str] = {}
+
+        cfg["SYSTEM_LAST_CALIBRATION_DATE"] = self.last_calibration
+        for i in range(N_CHANNELS):
+            cfg[f"SYSTEM_CHANNEL{i}_ENABLE"] = str(self.enables[i])
+            cfg[f"SYSTEM_CHANNEL{i}_NAME"] = str(self.ch_names[i])
+        self.sensors.register_configs(cfg)
+        self.motor.register_configs(cfg)
+        with open(path, "w") as f:
+            for key, value in cfg.items():
+                f.write(f"{key}={value}\n")
