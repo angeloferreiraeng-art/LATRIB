@@ -550,6 +550,7 @@ class Sensors:
 
             self.converters.append(converter)
         self.rate_hz = self.acq_setup(self.rate_hz, self.samples_per_pack)
+        self.alive = True
 
     def __exit__(self) -> None:
         """Para a aquisição e fecha o socket."""
@@ -560,79 +561,6 @@ class Sensors:
         """Para a aquisição e fecha o socket ao destruir o objeto."""
         self.stop()
         self.sock.close()
-
-    def acq_setup_new(self, rate_hz: float, n_bursts: int = 1) -> float:
-        """Configura a aquisição aguardando a resposta correta do aparelho.
-
-        Descarta respostas espúrias (ex.: ``SETCHCFG_R`` ou ``ACQDATA``
-        remanescentes) até receber um ``ACQSETUP_R``.
-
-        Args:
-            rate_hz: Frequência de amostragem desejada (Hz).
-            n_bursts: Amostras por canal em cada pacote.
-
-        Returns:
-            A frequência real informada pelo aparelho (Hz).
-
-        Raises:
-            TimeoutError: Se nenhuma resposta chegar dentro do timeout.
-            RuntimeError: Se o aparelho reportar erro em SetChConfig ou
-                AcqSetup.
-            AssertionError: Se a resposta AcqSetup estiver truncada.
-        """
-        icm: list[int] = [0] * N_MAX_CHAN
-        for i in range(N_CHANNELS):
-            icm[i] = _i16(i)
-        payload: bytes = _ACQ_SETUP.pack(
-            OP_ACQSETUP,
-            0,
-            float(rate_hz),
-            0,
-            0,
-            0,
-            0,
-            _i16(n_bursts),
-            _i16(N_CHANNELS),
-            *icm,
-        )
-        sent: int = self.sock.sendto(payload, self.address)
-        assert sent == len(payload), (
-            "Failed to send full setup payload to datalogger connection."
-        )
-        # Reads until the ACQSETUP_R shows up, skipping stray replies
-        # (e.g. SETCHCFG_R from the channel configs) and leftover ACQDATA.
-        deadline: float = time.time() + self.timeout
-        while True:
-            if time.time() > deadline:
-                raise TimeoutError("sem resposta ao AcqSetup")
-            try:
-                resp: bytes
-                resp, _ = self.sock.recvfrom(RECV_BUFFER)
-            except socket.timeout:
-                raise TimeoutError("sem resposta ao AcqSetup") from None
-            except ConnectionResetError:  # Windows: ICMP "port unreachable"
-                continue
-            if len(resp) < _HDR.size:
-                continue
-            code: int = struct.unpack_from("<H", resp)[0]
-            if code == OP_SETCHCFG_R and len(resp) >= _RESP.size:
-                err: int = _RESP.unpack_from(resp)[2]
-                if err != 0:
-                    raise RuntimeError(f"SetChConfig falhou (erro {err})")
-                continue
-            if code != OP_ACQSETUP_R:
-                continue
-            assert (
-                len(resp) == _ACQ_SETUP_R.size
-            ), f"resposta AcqSetup truncada, expect :{_ACQ_SETUP_R.size}, got {
-                len(resp)
-            }"
-            _, _, err, real = _ACQ_SETUP_R.unpack_from(resp)
-            if err != 0:
-                raise RuntimeError(f"AcqSetup falhou (erro {err})")
-            if abs(real - rate_hz) > 1e-6 * max(rate_hz, 1.0):
-                print(f"frequência pedida {rate_hz:.3f} Hz, real {real:.3f} Hz")
-            return real
 
     def acq_setup(self, rate_hz: float, n_bursts: int = 1) -> float:
         """Configura a aquisição. Retorna a frequência real informada pelo aparelho.
@@ -742,6 +670,9 @@ class Sensors:
             f"cutoff set to {new_cutoff:.2f} Hz"
         )
         self.filters[idx] = BiQuadFilter(self.rate_hz, new_cutoff, 1.0)
+
+    def check(self) -> bool:
+        return self.alive
 
     def start(self) -> bool:
         """Envia o comando AcqStart para iniciar a aquisição."""

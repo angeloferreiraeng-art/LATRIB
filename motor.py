@@ -415,6 +415,8 @@ class Motor:
         return list(r.registers)
 
     # -- Configuration persistence ----------------------------------------
+    def check(self) -> bool:
+        return self.client.connected
 
     def register_configs(self, dst: Dict[str, str]) -> None:
         """Write the connection settings into ``dst`` as strings.

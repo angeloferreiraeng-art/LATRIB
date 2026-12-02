@@ -492,17 +492,30 @@ class Orchestrator:
     def commit_profile(self) -> None:
         """Upload the default velocity profile and transition to READY."""
         s = self.grafcet.outputs(button_def_velocity=True)
+        e1 = self.motor.check()
+        e2 = self.sensors.check()
         e3 = self.motor.set_vel_profile() if s[1] else False
-        self.grafcet.transitions(button_def_velocity=True, in_motor_resp_ok=e3)
+        self.grafcet.transitions(
+            button_def_velocity=True,
+            in_motor_conn=e1,
+            in_datalogger_conn=e2,
+            in_motor_resp_ok=e3,
+        )
         print(self.grafcet.name_pt())
 
     def stop(self) -> None:
         """Stop the motor and sensors and transition via the state machine."""
         s = self.grafcet.outputs(button_stop=True)
+        e1 = self.motor.check()
+        e2 = self.sensors.check()
         e3 = self.motor.stop() if s[11] else False
         e4 = self.sensors.stop() if s[12] else False
         self.grafcet.transitions(
-            button_stop=True, in_motor_resp_ok=e3, in_datalogger_resp_ok=e4
+            button_stop=True,
+            in_motor_conn=e1,
+            in_datalogger_conn=e2,
+            in_motor_resp_ok=e3,
+            in_datalogger_resp_ok=e4,
         )
 
     def start(self) -> bool:
@@ -515,21 +528,32 @@ class Orchestrator:
             ``True`` if the start succeeded, ``False`` otherwise.
         """
         s = self.grafcet.outputs(button_start=True)
+        e1 = self.motor.check()
+        e2 = self.sensors.check()
         e3 = self.motor.start() if s[8] else False
         e4 = self.sensors.start() if s[9] else False
         self.grafcet.transitions(
-            button_start=True, in_motor_resp_ok=e3, in_datalogger_resp_ok=e4
+            button_start=True,
+            in_motor_conn=e1,
+            in_datalogger_conn=e2,
+            in_motor_resp_ok=e3,
+            in_datalogger_resp_ok=e4,
         )
         return self.grafcet.m3
 
     def finish(self) -> None:
         """Stop the motor and sensors and transition via the state machine."""
         s = self.grafcet.outputs(in_timer_out=True)
-
+        e1 = self.motor.check()
+        e2 = self.sensors.check()
         e3 = self.motor.stop() if s[11] else False
         e4 = self.sensors.stop() if s[12] else False
         self.grafcet.transitions(
-            in_timer_out=True, in_motor_resp_ok=e3, in_datalogger_resp_ok=e4
+            in_motor_conn=e1,
+            in_datalogger_conn=e2,
+            in_motor_resp_ok=e3,
+            in_datalogger_resp_ok=e4,
+            in_timer_out=True,
         )
 
     def start_test(self) -> None:
