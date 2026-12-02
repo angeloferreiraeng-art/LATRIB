@@ -20,6 +20,49 @@ from typing import Any, Dict, List, Optional, Tuple
 N_CHANNELS: int = 8
 
 
+class State(Enum):
+    """High-level state of the :class:`Orchestrator`.
+
+    Attributes:
+        INIT: System constructed but not yet initialized.
+        ERROR: Unrecoverable error state; transitions are frozen.
+        IDLE: Idle; ready to accept commands (note: value is ``(1,)``,
+            an accidental tuple — kept for backward compatibility).
+        READY: Configured and ready to start.
+        RUNNING: Actively acquiring / driving.
+        CALIBRATING: Per-channel calibration in progress.
+        STOP: Stopped after a run.
+    """
+
+    INIT = 0  # 0
+    IDLE = (1,)  # conectado  # NOTE: accidental tuple; preserved for compatibility
+    READY = 2  # vel definida
+    RUNNING = 3  # iniciado
+    STOP = 5  # pausado
+    FINISHED = 6  # concluido
+    CALIBRATING = 4
+    ERROR = -1
+
+    def name_pt(self):
+        match self:
+            case State.INIT:
+                return "Começo"
+            case State.IDLE:
+                return "Conectado"
+            case State.READY:
+                return "Pronto"
+            case State.RUNNING:
+                return "Iniciado"
+            case State.STOP:
+                return "Pausado"
+            case State.FINISHED:
+                return "Concluido"
+            case State.CALIBRATING:
+                return "Calibrando"
+            case State.ERROR:
+                return "Erro"
+
+
 class GRAFCET:
     m0 = True
     m1 = False
@@ -39,10 +82,12 @@ class GRAFCET:
         button_def_velocity: bool = False,
         button_start: bool = False,
         button_stop: bool = False,
+        button_retry: bool = False,
     ) -> None:
         b1 = button_def_velocity
         b2 = button_start
         b3 = button_stop
+        b4 = button_retry
 
         e1 = in_motor_conn
         e2 = in_datalogger_conn
@@ -64,17 +109,14 @@ class GRAFCET:
         )
         print("STATE BEFORE TRANS:", self.name_pt())
 
-        print("CONN STUFF:", e3, e4)
-        # Step 0 -> 6 / 1
+        if m0 and e1 and e2:
+            self.m1 = True
+            self.m0 = False
+
         if m0 and not (e1 and e2):
             self.m6 = True
             self.m0 = False
 
-        elif m0 and e1 and e2:
-            self.m1 = True
-            self.m0 = False
-
-        # Step 1 -> 6 / 2
         if m1 and b1 and not e3:
             self.m6 = True
             self.m1 = False
@@ -87,7 +129,6 @@ class GRAFCET:
             self.m3 = True
             self.m2 = False
 
-        # Step 2 -> 6 / 3
         if m2 and b2 and not (e3 and e4):
             self.m6 = True
             self.m2 = False
@@ -96,16 +137,11 @@ class GRAFCET:
             self.m5 = True
             self.m3 = False
 
-        if m3 and e5 and not (e3 and e4):
-            self.m6 = True
-            self.m3 = False
-
         if m3 and b3 and e3 and e4:
             self.m4 = True
             self.m3 = False
 
-        if m3 and b3 and not (e3 and e4):
-            print("fail here")
+        if m3 and (b3 or e5) and not (e3 and e4):
             self.m6 = True
             self.m3 = False
 
@@ -121,7 +157,7 @@ class GRAFCET:
             self.m0 = True
             self.m5 = False
 
-        if m6:
+        if m6 and b4:
             self.m0 = True
             self.m6 = False
         print("STATE AFTER TRANS:", self.name_pt())
@@ -136,11 +172,13 @@ class GRAFCET:
         button_def_velocity: bool = False,
         button_start: bool = False,
         button_stop: bool = False,
+        button_retry: bool = False,
     ):
 
         b1 = button_def_velocity
         b2 = button_start
         b3 = button_stop
+        b4 = button_retry
 
         e1 = in_motor_conn
         e2 = in_datalogger_conn
@@ -197,12 +235,28 @@ class GRAFCET:
             s9 = True
             s10 = True
         if self.m5:
-            s13 = True
+            s14 = True
 
-        return [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13]
+        return [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14]
 
     def allow_read(self) -> bool:
         return self.m3
+
+    def as_state(self) -> State:
+        if self.m0:
+            return State.INIT
+        if self.m1:
+            return State.IDLE
+        if self.m2:
+            return State.READY
+        if self.m3:
+            return State.RUNNING
+        if self.m4:
+            return State.STOP
+        if self.m5:
+            return State.FINISHED
+        if self.m6:
+            return State.ERROR
 
     def name_pt(self):
         if self.m0:
@@ -219,49 +273,6 @@ class GRAFCET:
             return "Concluido"
         if self.m6:
             return "Erro"
-
-
-class State(Enum):
-    """High-level state of the :class:`Orchestrator`.
-
-    Attributes:
-        INIT: System constructed but not yet initialized.
-        ERROR: Unrecoverable error state; transitions are frozen.
-        IDLE: Idle; ready to accept commands (note: value is ``(1,)``,
-            an accidental tuple — kept for backward compatibility).
-        READY: Configured and ready to start.
-        RUNNING: Actively acquiring / driving.
-        CALIBRATING: Per-channel calibration in progress.
-        STOP: Stopped after a run.
-    """
-
-    INIT = 0  # 0
-    IDLE = (1,)  # conectado  # NOTE: accidental tuple; preserved for compatibility
-    READY = 2  # vel definida
-    RUNNING = 3  # iniciado
-    STOP = 5  # pausado
-    FINISHED = 6  # concluido
-    CALIBRATING = 4
-    ERROR = -1
-
-    def name_pt(self):
-        match self:
-            case State.INIT:
-                return "Começo"
-            case State.IDLE:
-                return "Conectado"
-            case State.READY:
-                return "Pronto"
-            case State.RUNNING:
-                return "Iniciado"
-            case State.STOP:
-                return "Pausado"
-            case State.FINISHED:
-                return "Concluido"
-            case State.CALIBRATING:
-                return "Calibrando"
-            case State.ERROR:
-                return "Erro"
 
 
 def parse_config(path: Path) -> Dict[str, str]:
@@ -414,7 +425,7 @@ class Orchestrator:
         Returns:
             The current :class:`State` value.
         """
-        return self.state
+        return self.grafcet.as_state()
 
     def start_calibration(self, channel: int) -> None:
         """Enter calibration mode for a single channel.
@@ -554,6 +565,14 @@ class Orchestrator:
             in_motor_resp_ok=e3,
             in_datalogger_resp_ok=e4,
             in_timer_out=True,
+        )
+
+    def retry_connect(self):
+        s = self.grafcet.outputs(button_retry=True)
+        e1 = self.motor.check()
+        e2 = self.sensors.check()
+        self.grafcet.transitions(
+            button_retry=True,
         )
 
     def start_test(self) -> None:

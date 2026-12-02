@@ -37,7 +37,7 @@ STATE_LIGHT_ORDER = [
     State.RUNNING,
     State.STOP,
     State.FINISHED,
-    State.CALIBRATING,
+    # State.CALIBRATING,
     State.ERROR,
 ]
 STATE_LIGHT_COLORS = {
@@ -229,7 +229,7 @@ class GUI:
             width=6,
         )
         self.timer_label.pack(side="right", padx=6)
-        tk.Label(header, text="Time left:").pack(side="right")
+        tk.Label(header, text="Tempo Restante:").pack(side="right")
 
         # ==================================================================
         # TABS
@@ -272,7 +272,12 @@ class GUI:
         # tk.Button(bar, text="Definir Posição", command=self.orch.commit_pos_profile).pack(
         #    side="left", padx=2
         # )
-        # ----- channel selector -----
+
+        tk.Button(
+            bar,
+            text="Reinicializar Sistema",
+            command=self.orch.retry_connect,
+        ).pack(side="left", padx=2)
         tk.Label(bar, text="Channel:").pack(side="left", padx=(12, 2))
         self.channel_var = tk.StringVar()
         self.channel_combo = ttk.Combobox(
